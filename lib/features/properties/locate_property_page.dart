@@ -180,6 +180,7 @@ class _LocatePropertyPageState extends ConsumerState<LocatePropertyPage> {
       MaterialPageRoute(
         builder: (_) => PropertySelectPage(
           initialStreet: street.nome,
+          initialStreetId: street.id,
           initialNeighborhood: _selectionUsesGps
               ? (_currentNeighborhood ?? street.bairro)
               : street.bairro,
@@ -636,7 +637,7 @@ class _LiveStreetMapState extends State<_LiveStreetMap> {
             mapController: _mapController,
             options: MapOptions(
               initialCenter: LatLng(widget.latitude, widget.longitude),
-              initialZoom: 17,
+              initialZoom: 18.5,
               minZoom: 14,
               maxZoom: 20,
               onMapReady: () {

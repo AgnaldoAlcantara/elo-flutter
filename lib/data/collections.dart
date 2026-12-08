@@ -6,12 +6,16 @@ part 'collections.g.dart';
 class PropertyDoc {
   Id id = Isar.autoIncrement;
   late String street;
+  String streetId = '';
   late String number;
   late String neighborhood;
   late String type;
   String? unit;
   String? complement;
   String? notes;
+  double latitude = 0;
+  double longitude = 0;
+  bool hasLocation = false;
 
   String syncStatus = 'pending';
   String? serverId;

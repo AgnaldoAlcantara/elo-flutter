@@ -4,43 +4,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/providers.dart';
 import '../../app.dart';
 import '../../models/property.dart';
+import '../../services/location_service.dart';
 
 class PropertyFormPage extends ConsumerStatefulWidget {
   const PropertyFormPage({
     super.key,
-    this.street = '',
+    required this.street,
+    required this.streetId,
+    required this.neighborhood,
     this.number = '',
-    this.neighborhood = '',
   });
+
   final String street;
-  final String number;
+  final String streetId;
   final String neighborhood;
+  final String number;
+
   @override
   ConsumerState<PropertyFormPage> createState() => _PropertyFormPageState();
 }
 
 class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
   final _formKey = GlobalKey<FormState>();
-  final _street = TextEditingController();
   final _number = TextEditingController();
-  final _neighborhood = TextEditingController();
   final _unit = TextEditingController();
   final _complement = TextEditingController();
   String _type = 'Casa';
   bool _saving = false;
+
   @override
   void initState() {
     super.initState();
-    _street.text = widget.street;
     _number.text = widget.number;
-    _neighborhood.text = widget.neighborhood;
   }
 
   @override
   void dispose() {
-    _street.dispose();
     _number.dispose();
-    _neighborhood.dispose();
     _unit.dispose();
     _complement.dispose();
     super.dispose();
@@ -48,17 +48,23 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
 
   String? _required(String? value) =>
       value == null || value.trim().isEmpty ? 'Campo obrigatório.' : null;
+
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final street = _street.text.trim();
+    if (widget.streetId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Selecione uma rua válida do catálogo.')),
+      );
+      return;
+    }
+
     final number = _number.text.trim();
-    final neighborhood = _neighborhood.text.trim();
     final unit = _unit.text.trim();
     final db = ref.read(databaseProvider);
     final addressAlreadyExists = await db.addressExists(
-      street: street,
+      street: widget.street,
       number: number,
-      neighborhood: neighborhood,
+      neighborhood: widget.neighborhood,
     );
     if (!mounted) return;
     if (addressAlreadyExists && unit.isEmpty) {
@@ -71,10 +77,11 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
       );
       return;
     }
+
     final unitAlreadyExists = await db.addressUnitExists(
-      street: street,
+      street: widget.street,
       number: number,
-      neighborhood: neighborhood,
+      neighborhood: widget.neighborhood,
       unit: unit.isEmpty ? null : unit,
     );
     if (!mounted) return;
@@ -88,24 +95,40 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
       );
       return;
     }
+
     setState(() => _saving = true);
-    await ref
-        .read(databaseProvider)
-        .saveProperty(
-          Property(
-            id: null,
-            street: street,
-            number: number,
-            neighborhood: neighborhood,
-            type: _type,
-            unit: unit.isEmpty ? null : unit,
-            complement: _complement.text.trim().isEmpty
-                ? null
-                : _complement.text.trim(),
+    try {
+      final position = await LocationService.currentPosition();
+      await db.saveProperty(
+        Property(
+          id: null,
+          street: widget.street,
+          streetId: widget.streetId,
+          number: number,
+          neighborhood: widget.neighborhood,
+          type: _type,
+          unit: unit.isEmpty ? null : unit,
+          complement: _complement.text.trim().isEmpty
+              ? null
+              : _complement.text.trim(),
+          latitude: position.latitude,
+          longitude: position.longitude,
+        ),
+      );
+      ref.read(syncServiceProvider).onLocalChange();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Não foi possível obter o GPS. Verifique a localização e tente salvar novamente.',
           ),
-        );
-    ref.read(syncServiceProvider).onLocalChange();
-    if (mounted) Navigator.of(context).pop(true);
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   @override
@@ -149,7 +172,7 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
                     ),
                     SizedBox(height: 3),
                     Text(
-                      'Confira o endereço identificado e informe os dados do imóvel.',
+                      'Rua e bairro vêm do catálogo. O GPS será salvo junto ao imóvel.',
                       style: TextStyle(
                         color: Color(0xFF71818A),
                         fontSize: 12,
@@ -162,21 +185,13 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
             ],
           ),
           const SizedBox(height: 22),
-          _fieldLabel('Rua ou avenida'),
-          TextFormField(
-            controller: _street,
-            validator: _required,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(hintText: 'Ex.: Rua das Flores'),
-          ),
+          _fieldLabel('Rua do catálogo'),
+          _readOnlyValue(widget.street),
           const SizedBox(height: 16),
-          _fieldLabel('Bairro'),
-          TextFormField(
-            controller: _neighborhood,
-            validator: _required,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(hintText: 'Nome do bairro'),
-          ),
+          _fieldLabel('Bairro do catálogo'),
+          _readOnlyValue(widget.neighborhood.isEmpty
+              ? 'Bairro não identificado no catálogo'
+              : widget.neighborhood),
           const SizedBox(height: 16),
           _fieldLabel('Número'),
           TextFormField(
@@ -193,6 +208,8 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
               'Apartamento',
               'Comércio',
               'Terreno',
+              'Escola',
+              'Unidade de saúde',
               'Outro',
             ].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
             onChanged: (value) => setState(() => _type = value ?? 'Casa'),
@@ -232,7 +249,7 @@ class _PropertyFormPageState extends ConsumerState<PropertyFormPage> {
           ),
           const SizedBox(height: 10),
           const Text(
-            'O registro fica salvo offline e poderá ser enviado quando a conexão com a API estiver pronta.',
+            'O registro fica salvo offline com a rua do catálogo e as coordenadas GPS, e será enviado quando houver conexão.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: Color(0xFF71818A)),
           ),
@@ -249,6 +266,23 @@ Widget _fieldLabel(String label) => Padding(
     style: const TextStyle(
       fontWeight: FontWeight.w600,
       color: EloDengueApp.navy,
+    ),
+  ),
+);
+
+Widget _readOnlyValue(String value) => Container(
+  width: double.infinity,
+  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+  decoration: BoxDecoration(
+    color: const Color(0xFFF1F6F6),
+    border: Border.all(color: const Color(0xFFDCE8E8)),
+    borderRadius: BorderRadius.circular(12),
+  ),
+  child: Text(
+    value,
+    style: const TextStyle(
+      color: EloDengueApp.navy,
+      fontWeight: FontWeight.w600,
     ),
   ),
 );

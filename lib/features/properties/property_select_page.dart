@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../../app.dart';
 import '../../data/providers.dart';
 import '../../models/property.dart';
+import '../../services/location_service.dart';
 import 'property_condition_page.dart';
 import 'property_form_page.dart';
 
@@ -11,11 +13,13 @@ class PropertySelectPage extends ConsumerStatefulWidget {
   const PropertySelectPage({
     super.key,
     this.initialStreet = '',
+    this.initialStreetId = '',
     this.initialNeighborhood = '',
   });
 
 
   final String initialStreet;
+  final String initialStreetId;
   final String initialNeighborhood;
   @override
   ConsumerState<PropertySelectPage> createState() => _PropertySelectPageState();
@@ -25,10 +29,39 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
   final _street = TextEditingController();
   final _number = TextEditingController();
   Property? _selected;
+  double? _currentLat;
+  double? _currentLon;
   @override
   void initState() {
     super.initState();
     _street.text = widget.initialStreet;
+    _loadNearbyContext();
+  }
+
+  Future<void> _loadNearbyContext() async {
+    try {
+      final position = await LocationService.currentPosition();
+      if (!mounted) return;
+      setState(() {
+        _currentLat = position.latitude;
+        _currentLon = position.longitude;
+      });
+    } catch (_) {
+      // Sem GPS, mantém a ordenação alfabética/numeral já existente.
+    }
+  }
+
+  double? _distanceTo(Property property) {
+    if (_currentLat == null ||
+        _currentLon == null ||
+        property.latitude == null ||
+        property.longitude == null) return null;
+    return Geolocator.distanceBetween(
+      _currentLat!,
+      _currentLon!,
+      property.latitude!,
+      property.longitude!,
+    );
   }
 
   @override
@@ -60,6 +93,18 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
             .toList();
 
     matches.sort((a, b) {
+      // Sem número digitado, a proximidade GPS tem prioridade absoluta.
+      // Imóveis sem coordenadas ficam depois dos que têm posição conhecida.
+      if (number.isEmpty && _currentLat != null && _currentLon != null) {
+        final da = _distanceTo(a);
+        final db = _distanceTo(b);
+        if (da != null || db != null) {
+          if (da == null) return 1;
+          if (db == null) return -1;
+          final byDistance = da.compareTo(db);
+          if (byDistance != 0) return byDistance;
+        }
+      }
       final aNumber = a.number.trim().toLowerCase();
       final bNumber = b.number.trim().toLowerCase();
       final aExact = aNumber == number;
@@ -78,7 +123,8 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => PropertyFormPage(
-          street: _street.text.trim(),
+          street: widget.initialStreet,
+          streetId: widget.initialStreetId,
           number: _number.text.trim(),
           neighborhood: widget.initialNeighborhood,
         ),
@@ -177,11 +223,11 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
                 const SizedBox(height: 18),
                 TextField(
                   controller: _street,
-                  onChanged: (_) => setState(() => _selected = null),
+                  readOnly: true,
                   textCapitalization: TextCapitalization.words,
                   decoration: const InputDecoration(
                     prefixIcon: Icon(Icons.search),
-                    hintText: 'Digite ou selecione a rua',
+                    hintText: 'Rua selecionada no catálogo',
                   ),
                 ),
                 if (_street.text.trim().isNotEmpty &&
@@ -321,4 +367,9 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
       ),
     );
   }
+}
+
+String _formatDistance(int meters) {
+  if (meters < 1000) return '$meters m';
+  return '${(meters / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
 }

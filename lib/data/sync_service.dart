@@ -87,23 +87,59 @@ class SyncService {
 
   Future<void> _sendProperties() async {
     for (final p in await _db.getPendingProperties()) {
-      final res = await _post('/properties', {
-        'local_id': p.id,
-        'street': p.street,
-        'number': p.number,
-        'neighborhood': p.neighborhood,
-        'type': p.type,
-        'unit': p.unit,
-        'complement': p.complement,
-        'notes': p.notes,
+      // Registros antigos não possuem a chave do catálogo nem coordenadas.
+      // Não associamos uma rua apenas pelo nome, pois isso pode apontar para
+      // outra rua homônima ou outro bairro.
+      if (p.streetId.isEmpty || p.latitude == null || p.longitude == null) {
+        debugPrint('[sync] imóvel local ${p.id} aguardando rua do catálogo/GPS');
+        continue;
+      }
+      final complemento = [p.unit, p.complement]
+          .where((value) => value?.trim().isNotEmpty == true)
+          .map((value) => value!.trim())
+          .join(' • ');
+      final res = await _post('/imoveis/enviar', {
+        'ruaId': p.streetId,
+        'numero': p.number,
+        'complemento': complemento.isEmpty ? null : complemento,
+        'tipoImovel': _apiPropertyType(p.type),
+        'latitude': p.latitude,
+        'longitude': p.longitude,
       });
       if (res.ok) {
-        await _db.markPropertySynced(p.id!, '${res.body['id']}');
+        await _db.markPropertySynced(
+          p.id!,
+          '${res.body['id']}',
+          latitude: (res.body['latitude'] as num?)?.toDouble(),
+          longitude: (res.body['longitude'] as num?)?.toDouble(),
+        );
       } else if (res.rejected) {
         await _db.markPropertyRejected(p.id!);
       } else {
         throw const _Offline();
       }
+    }
+  }
+
+  String _apiPropertyType(String type) {
+    switch (type.trim().toLowerCase()) {
+      case 'casa':
+        return 'CASA';
+      case 'apartamento':
+        return 'APARTAMENTO';
+      case 'comércio':
+      case 'comercio':
+        return 'COMERCIO';
+      case 'terreno':
+      case 'terreno baldio':
+        return 'TERRENO_BALDIO';
+      case 'escola':
+        return 'ESCOLA';
+      case 'unidade de saúde':
+      case 'unidade saude':
+        return 'UNIDADE_SAUDE';
+      default:
+        return 'OUTRO';
     }
   }
 

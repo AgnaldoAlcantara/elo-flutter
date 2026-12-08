@@ -36,12 +36,15 @@ class LocalDatabase {
   Property _toProperty(PropertyDoc d) => Property(
     id: d.id,
     street: d.street,
+    streetId: d.streetId,
     number: d.number,
     neighborhood: d.neighborhood,
     type: d.type,
     unit: d.unit,
     complement: d.complement,
     notes: d.notes,
+    latitude: d.hasLocation ? d.latitude : null,
+    longitude: d.hasLocation ? d.longitude : null,
     syncStatus: d.syncStatus,
   );
 
@@ -70,12 +73,16 @@ class LocalDatabase {
     final db = await database;
     final doc = PropertyDoc()
       ..street = property.street
+      ..streetId = property.streetId
       ..number = property.number
       ..neighborhood = property.neighborhood
       ..type = property.type
       ..unit = property.unit
       ..complement = property.complement
-      ..notes = property.notes;
+      ..notes = property.notes
+      ..latitude = property.latitude ?? 0
+      ..longitude = property.longitude ?? 0
+      ..hasLocation = property.latitude != null && property.longitude != null;
     return db.writeTxn(() => db.properties.put(doc));
   }
 
@@ -229,8 +236,71 @@ class LocalDatabase {
     return props + visits;
   }
 
+  Future<void> _migrateLegacyPropertyData(Isar db) async {
+    final docs = await db.properties.where().findAll();
+    if (docs.isEmpty) return;
+
+    // Migra as coordenadas que versões anteriores guardavam no arquivo JSON.
+    final dir = await getApplicationDocumentsDirectory();
+    final legacyFile = File(
+      '${dir.path}${Platform.pathSeparator}property_locations.json',
+    );
+    Map<String, dynamic> legacyLocations = {};
+    if (await legacyFile.exists()) {
+      try {
+        final decoded = jsonDecode(await legacyFile.readAsString());
+        if (decoded is Map) {
+          legacyLocations = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {
+        // Um arquivo antigo inválido não deve impedir a sincronização.
+      }
+    }
+
+    // O catálogo usa codigo_catalogo como ID externo. Para imóveis antigos,
+    // só associaremos a rua quando nome + bairro apontarem para uma única
+    // entrada; nomes homônimos não serão resolvidos por aproximação.
+    final catalogStreets = await db.catalogStreets.where().findAll();
+    final changed = <PropertyDoc>[];
+    for (final property in docs) {
+      var dirty = false;
+
+      final legacy = legacyLocations[property.id.toString()];
+      if (!property.hasLocation && legacy is Map) {
+        final lat = (legacy['lat'] as num?)?.toDouble();
+        final lon = (legacy['lon'] as num?)?.toDouble();
+        if (lat != null && lon != null) {
+          property.latitude = lat;
+          property.longitude = lon;
+          property.hasLocation = true;
+          dirty = true;
+        }
+      }
+
+      if (property.streetId.isEmpty && catalogStreets.isNotEmpty) {
+        final matches = catalogStreets.where((street) =>
+            normalizeText(street.nome) == normalizeText(property.street) &&
+            normalizeText(street.bairro) ==
+                normalizeText(property.neighborhood)).toList();
+        final ids = matches.map((street) => street.streetId).toSet();
+        if (ids.length == 1) {
+          property.streetId = ids.single;
+          dirty = true;
+        }
+      }
+
+      if (dirty) changed.add(property);
+    }
+
+    if (changed.isNotEmpty) {
+      await db.writeTxn(() => db.properties.putAll(changed));
+    }
+  }
+
   Future<List<Property>> getPendingProperties() async {
-    final docs = await (await database).properties
+    final db = await database;
+    await _migrateLegacyPropertyData(db);
+    final docs = await db.properties
         .filter()
         .syncStatusEqualTo('pending')
         .findAll();
@@ -248,8 +318,26 @@ class LocalDatabase {
     return _withProperties(db, visits);
   }
 
-  Future<void> markPropertySynced(int id, String serverId) =>
-      _markProperty(id, 'synced', serverId);
+  Future<void> markPropertySynced(
+    int id,
+    String serverId, {
+    double? latitude,
+    double? longitude,
+  }) async {
+    final db = await database;
+    await db.writeTxn(() async {
+      final doc = await db.properties.get(id);
+      if (doc == null) return;
+      doc.syncStatus = 'synced';
+      doc.serverId = serverId;
+      if (latitude != null && longitude != null) {
+        doc.latitude = latitude;
+        doc.longitude = longitude;
+        doc.hasLocation = true;
+      }
+      await db.properties.put(doc);
+    });
+  }
   Future<void> markPropertyRejected(int id) =>
       _markProperty(id, 'rejected', null);
   Future<void> markVisitSynced(int id, String serverId) =>
