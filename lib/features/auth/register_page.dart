@@ -220,8 +220,9 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
               final v = value?.trim() ?? '';
               if (v.isEmpty) return 'Informe seu nome.';
               if (v.length < 2) return 'O nome deve ter ao menos 2 caracteres.';
-              if (v.length > 150)
+              if (v.length > 150) {
                 return 'O nome deve ter no máximo 150 caracteres.';
+              }
               return null;
             },
           ),

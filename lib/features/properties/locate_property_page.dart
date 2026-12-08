@@ -62,8 +62,9 @@ class _LocatePropertyPageState extends ConsumerState<LocatePropertyPage> {
   Future<void> _locate({bool syncCatalog = false}) async {
     setState(() => _phase = _Phase.loading);
 
-    if (syncCatalog)
+    if (syncCatalog) {
       await ref.read(catalogSyncServiceProvider).sync(force: true);
+    }
     final info = await _db.catalogInfo();
     if (!mounted) return;
     if (info.isEmpty) {
@@ -438,8 +439,9 @@ class _StreetCard extends StatelessWidget {
   String get _chipText {
     if (isCurrent || street.papel == 'atual') return 'Rua atual';
     if (street.papel == 'cruzamento_anterior') return 'Cruzamento anterior';
-    if (street.papel == 'cruzamento_local')
+    if (street.papel == 'cruzamento_local') {
       return 'Cruzamento próximo à localização';
+    }
     if (street.papel == 'proximo_cruzamento') return 'Próximo cruzamento';
     final d = street.distanceM;
     final dist = d == null ? '' : _formatDistance(d);
@@ -670,13 +672,16 @@ class _LiveStreetMapState extends State<_LiveStreetMap> {
                   ),
                 ],
               ),
-              RichAttributionWidget(
-                alignment: AttributionAlignment.bottomRight,
-                showFlutterMapAttribution: false,
-                attributions: const [
-                  TextSourceAttribution('© OpenStreetMap contributors'),
-                  TextSourceAttribution('© CARTO'),
-                ],
+              ExpandableAttributionLayer(
+                alignment: Alignment.bottomRight,
+                initialExpansionDuration: Duration.zero,
+                expandedBuilder: (context) => const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text(
+                    '© OpenStreetMap contributors\n© CARTO',
+                    textAlign: TextAlign.right,
+                  ),
+                ),
               ),
             ],
           ),

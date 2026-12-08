@@ -1,14 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-
+import 'auth_service.dart';
 import '../models/catalog_street.dart';
 import 'local_database.dart';
-import 'auth_service.dart';
 import 'network_status_service.dart';
 import 'api_config.dart';
+import 'api_client.dart';
 
 enum CatalogSyncStatus { idle, syncing, upToDate, updated, failed }
 
@@ -116,26 +114,10 @@ class CatalogSyncService {
   }
 
   Future<Object?> _getJson(String path) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 10);
-    try {
-      final req = await client.getUrl(Uri.parse('$baseUrl$path'));
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final token = await AuthService.instance.accessToken;
-      if (token != null && token.isNotEmpty) {
-        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      }
-      final res = await req.close().timeout(const Duration(seconds: 45));
-      if (res.statusCode != 200) {
-        throw HttpException('HTTP ${res.statusCode} em $path');
-      }
-      final body = await res
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 45));
-      return jsonDecode(body);
-    } finally {
-      client.close(force: true);
+    final response = await ApiClient.instance.get(path);
+    if (!response.isSuccess) {
+      throw StateError('HTTP ${response.statusCode} em $path');
     }
+    return response.body;
   }
 }

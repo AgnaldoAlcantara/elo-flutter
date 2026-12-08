@@ -42,6 +42,20 @@ class AuthService {
     }
   }
 
+  Future<String?> refreshSession() async {
+    final pending = _refreshInFlight;
+    if (pending != null) return pending;
+    final renewal = _refreshAccessToken();
+    _refreshInFlight = renewal;
+    try {
+      return await renewal;
+    } finally {
+      if (identical(_refreshInFlight, renewal)) {
+        _refreshInFlight = null;
+      }
+    }
+  }
+
   Future<String?> get refreshToken => _storage.read(key: _refreshKey);
   Future<String?> get savedUser => _storage.read(key: _userKey);
 
@@ -89,11 +103,11 @@ class AuthService {
   Future<String?> _refreshAccessToken() async {
     final oldAccess = (await _storage.read(key: _accessKey))?.trim();
     final refresh = (await _storage.read(key: _refreshKey))?.trim();
-    if (refresh == null ||
-        refresh.isEmpty ||
-        ApiConfig.baseUrl.trim().isEmpty) {
-      return oldAccess;
+    if (refresh == null || refresh.isEmpty) {
+      await _storage.delete(key: _accessKey);
+      return null;
     }
+    if (ApiConfig.baseUrl.trim().isEmpty) return oldAccess;
 
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 10);
@@ -108,6 +122,11 @@ class AuthService {
         const Duration(seconds: 20),
       );
       final bodyText = await response.transform(utf8.decoder).join();
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await _storage.delete(key: _accessKey);
+        await _storage.delete(key: _refreshKey);
+        return null;
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return oldAccess;
       }

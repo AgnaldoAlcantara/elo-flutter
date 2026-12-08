@@ -20,8 +20,9 @@ class _PropertyDetailPageState extends ConsumerState<PropertyDetailPage> {
         builder: (_) => PropertyConditionPage(property: widget.property),
       ),
     );
-    if (saved == true)
+    if (saved == true) {
       ref.invalidate(visitHistoryProvider(widget.property.id!));
+    }
   }
 
   @override

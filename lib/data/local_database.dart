@@ -214,8 +214,7 @@ class LocalDatabase {
     final ids = visits.map((v) => v.propertyId).toSet().toList();
     final found = await db.properties.getAll(ids);
     final byId = {
-      for (final p in found)
-        if (p != null) p.id: p,
+      for (final property in found.whereType<PropertyDoc>()) property.id: property,
     };
     return [
       for (final v in visits)
@@ -913,8 +912,9 @@ class LocalDatabase {
         along + length * projection.t,
         i,
       );
-      if (best == null || candidate.distanceM < best.distanceM)
+      if (best == null || candidate.distanceM < best.distanceM) {
         best = candidate;
+      }
       along += length;
     }
     return best;
