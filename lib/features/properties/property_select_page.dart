@@ -55,7 +55,7 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
     if (_currentLat == null ||
         _currentLon == null ||
         property.latitude == null ||
-        property.longitude == null) return null;
+        property.longitude == null) { return null; }
     return Geolocator.distanceBetween(
       _currentLat!,
       _currentLon!,
@@ -321,13 +321,29 @@ class _PropertySelectPageState extends ConsumerState<PropertySelectPage> {
                           '${property.unit?.isNotEmpty == true ? property.unit : 'Unidade não especificada'}\n${property.neighborhood}',
                           maxLines: 2,
                         ),
-                        trailing: Icon(
-                          selected
-                              ? Icons.check_circle
-                              : Icons.radio_button_unchecked,
-                          color: selected
-                              ? EloDengueApp.teal
-                              : const Color(0xFF9BAAB0),
+                        trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_distanceTo(property) != null)
+                            Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Text(
+                                    _formatDistance(_distanceTo(property)!.round()),
+                                    style: const TextStyle(
+                                        fontSize: 12,
+                                        color: EloDengueApp.navy,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                                selected
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                                color: selected
+                                ? EloDengueApp.teal
+                                : const Color(0xFF9BAAB0),
+                            ),
+                          ],
                         ),
                       ),
                     );
